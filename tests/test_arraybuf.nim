@@ -69,3 +69,61 @@ suite "ArrayBuf":
       a2.data() == [byte 2, 3]
       a3.data() == [byte 2, 3, 4]
       a5.data() == [byte 2, 3]
+
+  test "mitems":
+    var v: ArrayBuf[3, int]
+    v.add(10)
+    v.add(20)
+    v.add(30)
+    for x in mitems(v):
+      x *= 2
+    doAssert v.data() == [int 20, 40, 60]
+
+  test "del (O(1))":
+    var v: ArrayBuf[5, int]
+    v.add([10, 11, 12, 13, 14])
+    v.del(2)
+    doAssert v.data() == [int 10, 11, 14, 13] and v.len == 4
+
+    # deleting the last item is a no-op move
+    v.del(v.len - 1)
+    doAssert v.data() == [int 10, 11, 14]
+
+  test "delete (O(n), preserves order)":
+    var v: ArrayBuf[5, int]
+    v.add([1, 2, 3, 4, 5])
+    v.delete(2)
+    doAssert v.data() == [int 1, 2, 4, 5] and v.len == 4
+
+    v.delete(0) # first
+    doAssert v.data() == [int 2, 4, 5]
+
+    v.delete(v.len - 1) # last
+    doAssert v.data() == [int 2, 4]
+
+  test "insert":
+    var v: ArrayBuf[5, int]
+    v.add([1, 3, 5])
+    v.insert(99, 0)
+    doAssert v.data() == [int 99, 1, 3, 5]
+    v.insert(2, 1)
+    doAssert v.data() == [int 99, 2, 1, 3, 5] and v.len == 5
+
+    # inserting into a full buffer drops the last item to make room
+    v.insert(42, 0)
+    doAssert v.data() == [int 42, 99, 2, 1, 3] and v.len == 5
+
+  test "insert default index":
+    var v: ArrayBuf[3, int]
+    v.add([2, 3])
+    v.insert(1) # `i` defaults to 0
+    doAssert v.data() == [int 1, 2, 3]
+
+  test "find":
+    let v = ArrayBuf[4, int].initCopyFrom([int 10, 20, 30, 40])
+    doAssert v.find(30) == 2 and v.find(10) == 0 and v.find(99) == -1
+
+  test "contains / in":
+    let v = ArrayBuf[4, int].initCopyFrom([int 10, 20, 30, 40])
+    doAssert v.contains(30) and not v.contains(99)
+    doAssert 20 in v and 99 notin v
