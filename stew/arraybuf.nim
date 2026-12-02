@@ -62,7 +62,7 @@ macro data*(bParam: ArrayBuf): openArray =
   let b = ident repr genSym(nskTemplate, "b")
   quote:
     `bParam`.evalOnceAs(`b`)
-    `b`.buf.toOpenArray(0, `b`.n - 1)
+    `b`.buf.toOpenArray(0, `b`.len() - 1)
 
 macro data*(bParam: var ArrayBuf): var openArray =
   # TODO https://github.com/nim-lang/Nim/issues/24260
@@ -72,7 +72,7 @@ macro data*(bParam: var ArrayBuf): var openArray =
   let b = ident repr genSym(nskTemplate, "b")
   quote:
     `bParam`.evalOnceAs(`b`)
-    `b`.buf.toOpenArray(0, `b`.n - 1)
+    `b`.buf.toOpenArray(0, `b`.len() - 1)
 
 iterator items*[N, T](b: ArrayBuf[N, T]): lent T =
   for i in 0 ..< b.len:

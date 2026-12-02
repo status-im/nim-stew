@@ -61,6 +61,13 @@ suite "ArrayBuf":
     h.buf.data()[0] = 99
     doAssert h.buf.data() == [byte 99, 2]
 
+  test "data() on empty buffer":
+    # Regression test: `data` used to compute the end index as `b.n - 1`,
+    # which underflows for an empty buffer (e.g. `uint8` -> 255).
+    var v: ArrayBuf[4, byte]
+    doAssert v.data() == []
+    doAssert v.data().len == 0 # `var` overload
+
   test "overflow add":
     var v: ArrayBuf[2, byte]
     v.add(byte 0)
