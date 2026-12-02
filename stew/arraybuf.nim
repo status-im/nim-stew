@@ -7,7 +7,7 @@
 #
 # at your option. This file may not be copied, modified, or distributed except according to those terms.
 
-import ./[evalonce, arrayops]
+import std/macros, ./[evalonce, arrayops]
 
 type ArrayBuf*[N: static int, T] = object
   ## An fixed-capacity, allocation-free buffer with a seq-like API - suitable
@@ -47,24 +47,32 @@ type ArrayBuf*[N: static int, T] = object
 template len*(b: ArrayBuf): int =
   int(b.n)
 
-template setLen*(b: var ArrayBuf, newLen: int) =
+template setLen*(b: var ArrayBuf, newLenParam: int) =
   block:
-    let nl = min(newLen, b.N)
+    let newLen = newLenParam
     for i in newLen ..< b.len():
       reset(b.buf[i]) # reset cleared items when shrinking
-    b.n = cast[typeof(b.n)](nl)
+    b.n = cast[typeof(b.n)](newLen)
 
-template data*(bParam: ArrayBuf): openArray =
+macro data*(bParam: ArrayBuf): openArray =
   # TODO https://github.com/nim-lang/Nim/issues/24260
-  # TODO https://github.com/nim-lang/Nim/issues/24261
-  bParam.evalOnceAs(bArrayBufPrivate)
-  bArrayBufPrivate.buf.toOpenArray(0, bArrayBufPrivate.len() - 1)
+  # `evalOnceAs` in a template leaks symbols so we need to use a macro instead.
+  # see also https://github.com/nim-lang/Nim/issues/24261 - a block is not
+  # apprpriate because `bParam` needs to live in the caller scope.
+  let b = ident repr genSym(nskTemplate, "b")
+  quote:
+    `bParam`.evalOnceAs(`b`)
+    `b`.buf.toOpenArray(0, `b`.n - 1)
 
-template data*(bParam: var ArrayBuf): var openArray =
+macro data*(bParam: var ArrayBuf): var openArray =
   # TODO https://github.com/nim-lang/Nim/issues/24260
-  # TODO https://github.com/nim-lang/Nim/issues/24261
-  bParam.evalOnceAs(bArrayBufPrivate)
-  bArrayBufPrivate.buf.toOpenArray(0, bArrayBufPrivate.len() - 1)
+  # `evalOnceAs` in a template leaks symbols so we need to use a macro instead.
+  # see also https://github.com/nim-lang/Nim/issues/24261 - a block is not
+  # apprpriate because `bParam` needs to live in the caller scope.
+  let b = ident repr genSym(nskTemplate, "b")
+  quote:
+    `bParam`.evalOnceAs(`b`)
+    `b`.buf.toOpenArray(0, `b`.n - 1)
 
 iterator items*[N, T](b: ArrayBuf[N, T]): lent T =
   for i in 0 ..< b.len:
@@ -107,10 +115,7 @@ template initCopyFrom*[N, T](
     _: type ArrayBuf[N, T], data: array[N, T]
 ): ArrayBuf[N, T] =
   # Shortcut version that avoids zeroMem on matching lengths
-  ArrayBuf[N, T](
-    buf: data,
-    n: N
-  )
+  ArrayBuf[N, T](buf: data, n: N)
 
 template add*[N, T](b: var ArrayBuf[N, T], v: T) =
   ## Adds items up to capacity then drops the rest

@@ -23,6 +23,7 @@ import
   test_ctops,
   test_endians2,
   test_enums,
+  test_evalonce,
   test_importops,
   test_interval_set,
   test_io2,
