@@ -23,6 +23,44 @@ suite "ArrayBuf":
     # check doesn't support `openArray` (!)
     doAssert f().data() == [byte 1]
 
+  test "single evaluation (trivial expressions used directly)":
+    # A field access is a trivial expression, so it's used directly
+    # instead of being stored in a temporary variable.
+    type Holder = object
+      buf: ArrayBuf[4, byte]
+
+    var h = Holder()
+    h.buf.add(byte 1)
+    h.buf.add(byte 2)
+    doAssert h.buf.data() == [byte 1, 2]
+
+    # A call is not trivial, so it's evaluated exactly once even when
+    # nested under a trivial field access.
+    var v: byte = 0
+    proc f(): Holder =
+      inc v
+      result.buf.add(v)
+    doAssert f().buf.data() == [byte 1]
+    doAssert v == 1
+
+  test "data() on a field access does not leak a copy symbol":
+    # Regression test for the symbol leak described in `arraybuf.nim`:
+    # when `data` was a template, `evalOnceAs` leaked a
+    # `let evalOnce_bArrayBufPrivate = <arg>` copy (and a template
+    # definition) into the caller's scope for non-symbol arguments. The
+    # `var openArray` result then pointed at the leaked let copy, and
+    # assigning through it failed to compile with "cannot be assigned to".
+    # See also https://github.com/nim-lang/Nim/issues/24260
+    type Holder = object
+      buf: ArrayBuf[4, byte]
+
+    var h = Holder()
+    h.buf.add(byte 1)
+    h.buf.add(byte 2)
+
+    h.buf.data()[0] = 99
+    doAssert h.buf.data() == [byte 99, 2]
+
   test "overflow add":
     var v: ArrayBuf[2, byte]
     v.add(byte 0)
