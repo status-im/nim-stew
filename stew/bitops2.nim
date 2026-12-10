@@ -30,6 +30,15 @@ const
 template bitsof*(T: typedesc[SomeInteger]): int = 8 * sizeof(T)
 template bitsof*(x: SomeInteger): int = 8 * sizeof(x)
 
+template uintx(v: uint): auto =
+  when sizeof(v) == 8:
+    uint64(v)
+  else:
+    uint32(v)
+
+template uintx(v: uint8|uint16|uint32|uint64): auto =
+  v
+
 type BitIndexable = SomeUnsignedInt
 
 # #### Pure Nim version ####
@@ -69,7 +78,7 @@ template firstOneNim(x: uint64): int =
   if (x and uint32.high) == 0:
     cast[int](32 + uint(firstOneNim(uint32(x shr 32'u32))))
   else:
-    firstOneNim(uint32(x))
+    firstOneNim(uint32(uintx(x)))
 
 template log2truncNim(x: uint8|uint16|uint32): int =
   ## Quickly find the log base 2 of a 32-bit or less integer.
@@ -295,12 +304,12 @@ func countOnes*(x: SomeUnsignedInt): int {.inline.} =
   ## Example:
   ## doAssert countOnes(0b01000100'u8) == 2
   when nimvm:
-    countOnesNim(x)
+    countOnesNim(uintx(x))
   else:
     when declared(countOnesBuiltin):
-      countOnesBuiltin(x)
+      countOnesBuiltin(uintx(x))
     else:
-      countOnesNim(x)
+      countOnesNim(uintx(x))
 
 func countZeros*(x: SomeUnsignedInt): int {.inline.} =
   bitsof(x) - countOnes(x)
@@ -314,29 +323,29 @@ func parity*(x: SomeUnsignedInt): int {.inline.} =
   # Can be used a base if creating ASM version.
   # https://stackoverflow.com/questions/21617970/how-to-check-if-value-has-even-parity-of-bits-or-odd
   when nimvm:
-    parityNim(x)
+    parityNim(uintx(x))
   else:
     when declared(parityBuiltin):
-      parityBuiltin(x)
+      parityBuiltin(uintx(x))
     else:
-      parityNim(x)
+      parityNim(uintx(x))
 
 func firstOne*(x: SomeUnsignedInt): int {.inline.} =
   ## Returns the 1-based index of the least significant set bit of x.
   ## If `x` is zero result is 0
   ##
-  ## firstOne(x) == trailingZeros(x) + 1
+  ## firstOne(uintx(x)) == trailingZeros(uintx(x)) + 1
   ##
   ## Example:
   ## doAssert firstOneBit(0b00000010'u8) == 2
   ##
   when nimvm:
-    firstOneNim(x)
+    firstOneNim(uintx(x))
   else:
     when declared(firstOneBuiltin):
-      firstOneBuiltin(x)
+      firstOneBuiltin(uintx(x))
     else:
-      firstOneNim(x)
+      firstOneNim(uintx(x))
 
 func log2trunc*(x: SomeUnsignedInt): int {.inline.} =
   ## Return the truncated base 2 logarithm of `x` - this is the zero-based
@@ -344,19 +353,19 @@ func log2trunc*(x: SomeUnsignedInt): int {.inline.} =
   ##
   ## If `x` is zero result is -1
   ##
-  ## log2trunc(x) == bitsof(x) - leadingZeros(x) - 1.
+  ## log2trunc(uintx(x)) == bitsof(x) - leadingZeros(uintx(x)) - 1.
   ##
   ## Example:
   ## doAssert log2trunc(0b01001000'u8) == 6
   if x == 0: -1
   else:
     when nimvm:
-      log2truncNim(x)
+      log2truncNim(uintx(x))
     else:
       when declared(log2truncBuiltin):
-        log2truncBuiltin(x)
+        log2truncBuiltin(uintx(x))
       else:
-        log2truncNim(x)
+        log2truncNim(uintx(x))
 
 template bitWidth*(x: SomeUnsignedInt): int =
   ## Returns the number of bits needed to write down the
@@ -377,7 +386,7 @@ func leadingZeros*(x: SomeInteger): int {.inline.} =
 
 func trailingZeros*(x: SomeUnsignedInt): int {.inline.} =
   ## Returns the number of trailing zeros in integer.
-  ## If `x` is zero, result is sizeof(x) * 8
+  ## If `x` is zero, result is sizeof(uintx(x)) * 8
   ##
   ## Example:
   ## doAssert trailingZeros(0b00000010'u8) == 1
