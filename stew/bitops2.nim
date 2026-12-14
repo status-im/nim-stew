@@ -18,7 +18,8 @@
 ## This module is also compatible with other backends: ``Javascript``, ``Nimscript``
 ## as well as the ``compiletime VM``.
 
-{.push raises: [], gcsafe.}
+# Checks are off since all inputs in this module are bounded bit counts
+{.push raises: [], gcsafe, checks: off.}
 
 import
   endians2
@@ -29,11 +30,20 @@ const
 template bitsof*(T: typedesc[SomeInteger]): int = 8 * sizeof(T)
 template bitsof*(x: SomeInteger): int = 8 * sizeof(x)
 
+template uintx(v: uint): auto =
+  when sizeof(v) == 8:
+    uint64(v)
+  else:
+    uint32(v)
+
+template uintx(v: uint8|uint16|uint32|uint64): auto =
+  v
+
 type BitIndexable = SomeUnsignedInt
 
 # #### Pure Nim version ####
 
-func nextPow2Nim(x: SomeUnsignedInt): SomeUnsignedInt =
+template nextPow2Nim(x: SomeUnsignedInt): SomeUnsignedInt =
   var v = x - 1
 
   # round down, make sure all bits are 1 below the threshold, then add 1
@@ -49,7 +59,7 @@ func nextPow2Nim(x: SomeUnsignedInt): SomeUnsignedInt =
 
   v + 1
 
-func firstOneNim(x: uint32): int =
+template firstOneNim(x: uint32): int =
   ## Returns the 1-based index of the least significant set bit of x, or if x is zero, returns zero.
   # https://graphics.stanford.edu/%7Eseander/bithacks.html#ZerosOnRightMultLookup
   const lookup = [0'u8, 1, 28, 2, 29, 14, 24, 3, 30, 22, 20, 15,
@@ -60,17 +70,17 @@ func firstOneNim(x: uint32): int =
     let k = not x + 1 # get two's complement
     cast[int](uint(1 + lookup[((x and k) * 0x077CB531'u32) shr 27]))
 
-func firstOneNim(x: uint8|uint16): int = firstOneNim(x.uint32)
-func firstOneNim(x: uint64): int =
+template firstOneNim(x: uint8|uint16): int = firstOneNim(x.uint32)
+template firstOneNim(x: uint64): int =
   ## Returns the 1-based index of the least significant set bit of x, or if x is zero, returns zero.
   # https://graphics.stanford.edu/%7Eseander/bithacks.html#ZerosOnRightMultLookup
 
   if (x and uint32.high) == 0:
     cast[int](32 + uint(firstOneNim(uint32(x shr 32'u32))))
   else:
-    firstOneNim(uint32(x))
+    firstOneNim(uint32(uintx(x)))
 
-func log2truncNim(x: uint8|uint16|uint32): int =
+template log2truncNim(x: uint8|uint16|uint32): int =
   ## Quickly find the log base 2 of a 32-bit or less integer.
   # https://graphics.stanford.edu/%7Eseander/bithacks.html#IntegerLogDeBruijn
   # https://stackoverflow.com/questions/11376288/fast-computing-of-log2-for-64-bit-integers
@@ -84,7 +94,7 @@ func log2truncNim(x: uint8|uint16|uint32): int =
   v = v or v shr 16
   int(lookup[uint32(v * 0x07C4ACDD'u32) shr 27])
 
-func log2truncNim(x: uint64): int =
+template log2truncNim(x: uint64): int =
   ## Quickly find the log base 2 of a 64-bit integer.
   # https://graphics.stanford.edu/%7Eseander/bithacks.html#IntegerLogDeBruijn
   # https://stackoverflow.com/questions/11376288/fast-computing-of-log2-for-64-bit-integers
@@ -101,7 +111,7 @@ func log2truncNim(x: uint64): int =
   v = v or v shr 32
   int(lookup[(v * 0x03F6EAF2CD271461'u64) shr 58])
 
-func countOnesNim(x: uint8|uint16|uint32): int =
+template countOnesNim(x: uint8|uint16|uint32): int =
   ## Counts the set bits in integer. (also called Hamming weight.)
   # generic formula is from: https://graphics.stanford.edu/~seander/bithacks.html#CountBitsSetParallel
 
@@ -110,7 +120,7 @@ func countOnesNim(x: uint8|uint16|uint32): int =
   v = (v and 0x33333333) + ((v shr 2) and 0x33333333)
   cast[int](uint(((v + (v shr 4) and 0xF0F0F0F) * 0x1010101) shr 24))
 
-func countOnesNim(x: uint64): int =
+template countOnesNim(x: uint64): int =
   ## Counts the set bits in integer. (also called Hamming weight.)
   # generic formula is from: https://graphics.stanford.edu/~seander/bithacks.html#CountBitsSetParallel
   var v = x
@@ -119,7 +129,7 @@ func countOnesNim(x: uint64): int =
   v = (v + (v shr 4'u64) and 0x0F0F0F0F0F0F0F0F'u64)
   cast[int](uint((v * 0x0101010101010101'u64) shr 56'u64))
 
-func parityNim(x: SomeUnsignedInt): int =
+template parityNim(x: SomeUnsignedInt): int =
   # formula id from: https://graphics.stanford.edu/%7Eseander/bithacks.html#ParityParallel
   var v = x
   when sizeof(v) == 8:
@@ -150,27 +160,27 @@ when (defined(gcc) or defined(llvm_gcc) or defined(clang)) and useBuiltins:
   func builtin_clz(x: cuint): cint {.importc: "__builtin_clz", nodecl.}
   func builtin_clzll(x: culonglong): cint {.importc: "__builtin_clzll", nodecl.}
 
-  func countOnesBuiltin(x: SomeUnsignedInt): int =
+  template countOnesBuiltin(x: SomeUnsignedInt): int =
     when bitsof(x) == bitsof(culonglong):
       int(builtin_popcountll(x.culonglong))
     else:
       int(builtin_popcount(x.cuint))
 
-  func parityBuiltin(x: SomeUnsignedInt): int =
+  template parityBuiltin(x: SomeUnsignedInt): int =
     when bitsof(x) == bitsof(culonglong):
       int(builtin_parityll(x.culonglong))
     else:
       int(builtin_parity(x.cuint))
 
-  func firstOneBuiltin(x: SomeUnsignedInt): int =
+  template firstOneBuiltin(x: SomeUnsignedInt): int =
     when bitsof(x) == bitsof(clonglong):
       int(builtin_ffsll(cast[clonglong](x)))
     else:
       int(builtin_ffs(cast[cint](x.cuint)))
 
-  func log2truncBuiltin(v: uint8|uint16|uint32): int =
+  template log2truncBuiltin(v: uint8|uint16|uint32): int =
     int(31 - cast[cuint](builtin_clz(v.uint32)))
-  func log2truncBuiltin(v: uint64): int =
+  template log2truncBuiltin(v: uint64): int =
     int(63 - cast[cuint](builtin_clzll(v)))
 
 elif defined(vcc) and useBuiltins:
@@ -191,11 +201,11 @@ elif defined(vcc) and useBuiltins:
     func bitScanReverse64(index: ptr culong, mask: uint64): cuchar {.importc: "_BitScanReverse64", header: "<intrin.h>".}
     func bitScanForward64(index: ptr culong, mask: uint64): cuchar {.importc: "_BitScanForward64", header: "<intrin.h>".}
 
-  func countOnesBuiltin(v: uint8|uint16): int =
+  template countOnesBuiltin(v: uint8|uint16): int =
     cast[int](uint(builtin_popcnt16(v.uint16)))
-  func countOnesBuiltin(v: uint32): int =
+  template countOnesBuiltin(v: uint32): int =
     cast[int](uint(builtin_popcnt32(v)))
-  func countOnesBuiltin(v: uint64): int =
+  template countOnesBuiltin(v: uint64): int =
     when arch64:
       cast[int](uint(builtin_popcnt64(v)))
     else:
@@ -208,10 +218,10 @@ elif defined(vcc) and useBuiltins:
     if fnc(index.addr, v) == cuchar(0): def
     else: cast[int](uint(index))
 
-  func firstOneBuiltin(v: uint8|uint16|uint32): int =
+  template firstOneBuiltin(v: uint8|uint16|uint32): int =
     1 + checkedScan(bitScanForward, v.culong, -1)
 
-  func firstOneBuiltin(v: uint64): int =
+  template firstOneBuiltin(v: uint64): int =
     when arch64:
       1 + checkedScan(bitScanForward64, v.culonglong, -1)
     else:
@@ -222,10 +232,10 @@ elif defined(vcc) and useBuiltins:
     if fnc(index.addr, v) == cuchar(0): 0
     else: cast[int](uint(index))
 
-  func log2truncBuiltin(v: uint8|uint16|uint32): int =
+  template log2truncBuiltin(v: uint8|uint16|uint32): int =
     bitScan(bitScanReverse, v.culong)
 
-  func log2truncBuiltin(v: uint64): int =
+  template log2truncBuiltin(v: uint64): int =
     when arch64:
       bitScan(bitScanReverse64, v.culong)
     else:
@@ -260,9 +270,9 @@ elif defined(icc) and useBuiltins:
     if fnc(index.addr, v) == cuchar(0): 0
     else: cast[int](uint(index))
 
-  func countOnesBuiltin(v: uint8|uint16|uint32): int =
+  template countOnesBuiltin(v: uint8|uint16|uint32): int =
     cast[int](uint(builtin_popcnt32(cast[cint](cuint(v)))))
-  func countOnesBuiltin(v: uint64): int =
+  template countOnesBuiltin(v: uint64): int =
     when arch64:
       cast[int](uint(builtin_popcnt64(v)))
     else:
@@ -270,19 +280,19 @@ elif defined(icc) and useBuiltins:
         builtin_popcnt32(cast[cint](v and 0xFFFFFFFF'u64)) +
         builtin_popcnt32(cast[cint](v shr 32'u64)))
 
-  func firstOneBuiltin(v: uint8|uint16|uint32): int =
+  template firstOneBuiltin(v: uint8|uint16|uint32): int =
     1 + checkedScan(bitScanForward, v.culong, -1)
 
-  func firstOneBuiltin(v: uint64): int =
+  template firstOneBuiltin(v: uint64): int =
     when arch64:
       1 + checkedScan(bitScanForward64, v.culong, -1)
     else:
       firstOneNim(v)
 
-  func log2truncBuiltin(v: uint8|uint16|uint32): int =
+  template log2truncBuiltin(v: uint8|uint16|uint32): int =
     bitScan(bitScanReverse, v.culong)
 
-  func log2truncBuiltin(v: uint64): int =
+  template log2truncBuiltin(v: uint64): int =
     when arch64:
       bitScan(bitScanReverse64, v.culong)
     else:
@@ -294,12 +304,12 @@ func countOnes*(x: SomeUnsignedInt): int {.inline.} =
   ## Example:
   ## doAssert countOnes(0b01000100'u8) == 2
   when nimvm:
-    countOnesNim(x)
+    countOnesNim(uintx(x))
   else:
     when declared(countOnesBuiltin):
-      countOnesBuiltin(x)
+      countOnesBuiltin(uintx(x))
     else:
-      countOnesNim(x)
+      countOnesNim(uintx(x))
 
 func countZeros*(x: SomeUnsignedInt): int {.inline.} =
   bitsof(x) - countOnes(x)
@@ -313,29 +323,29 @@ func parity*(x: SomeUnsignedInt): int {.inline.} =
   # Can be used a base if creating ASM version.
   # https://stackoverflow.com/questions/21617970/how-to-check-if-value-has-even-parity-of-bits-or-odd
   when nimvm:
-    parityNim(x)
+    parityNim(uintx(x))
   else:
     when declared(parityBuiltin):
-      parityBuiltin(x)
+      parityBuiltin(uintx(x))
     else:
-      parityNim(x)
+      parityNim(uintx(x))
 
 func firstOne*(x: SomeUnsignedInt): int {.inline.} =
   ## Returns the 1-based index of the least significant set bit of x.
   ## If `x` is zero result is 0
   ##
-  ## firstOne(x) == trailingZeros(x) + 1
+  ## firstOne(uintx(x)) == trailingZeros(uintx(x)) + 1
   ##
   ## Example:
   ## doAssert firstOneBit(0b00000010'u8) == 2
   ##
   when nimvm:
-    firstOneNim(x)
+    firstOneNim(uintx(x))
   else:
     when declared(firstOneBuiltin):
-      firstOneBuiltin(x)
+      firstOneBuiltin(uintx(x))
     else:
-      firstOneNim(x)
+      firstOneNim(uintx(x))
 
 func log2trunc*(x: SomeUnsignedInt): int {.inline.} =
   ## Return the truncated base 2 logarithm of `x` - this is the zero-based
@@ -343,19 +353,19 @@ func log2trunc*(x: SomeUnsignedInt): int {.inline.} =
   ##
   ## If `x` is zero result is -1
   ##
-  ## log2trunc(x) == bitsof(x) - leadingZeros(x) - 1.
+  ## log2trunc(uintx(x)) == bitsof(x) - leadingZeros(uintx(x)) - 1.
   ##
   ## Example:
   ## doAssert log2trunc(0b01001000'u8) == 6
   if x == 0: -1
   else:
     when nimvm:
-      log2truncNim(x)
+      log2truncNim(uintx(x))
     else:
       when declared(log2truncBuiltin):
-        log2truncBuiltin(x)
+        log2truncBuiltin(uintx(x))
       else:
-        log2truncNim(x)
+        log2truncNim(uintx(x))
 
 template bitWidth*(x: SomeUnsignedInt): int =
   ## Returns the number of bits needed to write down the
@@ -376,7 +386,7 @@ func leadingZeros*(x: SomeInteger): int {.inline.} =
 
 func trailingZeros*(x: SomeUnsignedInt): int {.inline.} =
   ## Returns the number of trailing zeros in integer.
-  ## If `x` is zero, result is sizeof(x) * 8
+  ## If `x` is zero, result is sizeof(uintx(x)) * 8
   ##
   ## Example:
   ## doAssert trailingZeros(0b00000010'u8) == 1
