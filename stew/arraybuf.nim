@@ -191,3 +191,6 @@ template contains*[N, T](b: ArrayBuf[N, T], item: T): bool =
   ##
   ## This allows the `in` operator: `item in b`.
   b.find(item) >= 0
+
+template `@`*[N, T](b: ArrayBuf[N, T]): seq[T] =
+  @(b.data())

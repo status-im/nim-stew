@@ -172,3 +172,8 @@ suite "ArrayBuf":
     let v = ArrayBuf[4, int].initCopyFrom([int 10, 20, 30, 40])
     doAssert v.contains(30) and not v.contains(99)
     doAssert 20 in v and 99 notin v
+
+  test "at":
+    let v = ArrayBuf[4, int].initCopyFrom([int 10, 20])
+    doAssert @v == @[10, 20]
+
