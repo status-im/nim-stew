@@ -7,7 +7,7 @@
 ## those terms.
 
 ## This module implements Base58 encoding and decoding procedures.
-## This module supports two variants of Base58 encoding (Bitcoin and Flickr).
+## This module supports three variants of Base58 (Bitcoin, XRP Ledger, Flickr).
 
 import std/[algorithm, volatile]
 import pkg/results
@@ -25,11 +25,13 @@ type
 
   BTCBase58* = object
     ## Type to use Bitcoin alphabet
+  XRPBase58* = object
+    ## Type to use XRP Ledger alphabet
   FLCBase58* = object
     ## Type to use Flickr alphabet
   Base58* = BTCBase58
     ## By default we are using Bitcoin alphabet
-  Base58C* = BTCBase58 | FLCBase58
+  Base58C* = BTCBase58 | XRPBase58 | FLCBase58
     ## Supported types
 
   Base58Error* = object of CatchableError
@@ -47,6 +49,8 @@ func newAlphabet58*(s: string): Base58Alphabet =
 const
   BTCAlphabet* = newAlphabet58("123456789ABCDEFGHJKLMNPQRSTUV" &
                                "WXYZabcdefghijkmnopqrstuvwxyz")
+  XRPAlphabet* = newAlphabet58("rpshnaf39wBUDNEGHJKLM4PQRST7V" &
+                               "WXYZ2bcdeCg65jkm8oFqi1tuvAxyz")
   FlickrAlphabet* = newAlphabet58("123456789abcdefghijkmnopqrstu" &
                                   "vwxyzABCDEFGHJKLMNPQRSTUVWXYZ")
 
@@ -93,6 +97,8 @@ func encode*(btype: typedesc[Base58C], inbytes: openArray[byte],
   ## ``outstr`` must not overlap with ``inbytes``.
   when btype is BTCBase58:
     const alphabet = BTCAlphabet
+  elif btype is XRPBase58:
+    const alphabet = XRPAlphabet
   elif btype is FLCBase58:
     const alphabet = FlickrAlphabet
 
@@ -163,6 +169,8 @@ func decode*[T: byte|char](btype: typedesc[Base58C], instr: openArray[T],
   ## number of bytes required.
   when btype is BTCBase58:
     const alphabet = BTCAlphabet
+  elif btype is XRPBase58:
+    const alphabet = XRPAlphabet
   elif btype is FLCBase58:
     const alphabet = FlickrAlphabet
 

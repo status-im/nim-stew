@@ -114,6 +114,16 @@ suite "BASE58 encoding test suite":
                       decsize) == Base58Status.Success
         decsize == len(a)
         decres == a & repeat(0xaa'u8, len(decres) - len(a))
+  test "XRP Ledger test":
+    for item in [
+      # https://github.com/XRPLF/xrpl.js/blob/ripple-address-codec@6.0.0/packages/ripple-address-codec/test/xrp-codec.test.ts#L48-L49
+      ["00ba8e78626ee42c41b46d46c3048df3a1c3c8707283160fbd", "rJrRMgiRgrU6hDF4pgu5DXQdWyPbY35ErN"],
+      # https://github.com/XRPLF/xrpld/blob/3.5.0/src/libxrpl/protocol/tokens.cpp#L127
+      ["000111d38e5fc9071ffcd20b4a763cc9ae4f252bb4e48fd66a835e252ada93ff480d6dd43dc62a641155a5", "rpshnaf39wBUDNEGHJKLM4PQRST7VWXYZ2bcdeCg65jkm8oFqi1tuvAxyz"]
+    ]:
+      check:
+        XRPBase58.encode(fromHex(item[0])) == item[1]
+        XRPBase58.decode(item[1]) == fromHex(item[0])
   test "Buffer Overrun test":
     var encres = ""
     var encbuf: array[1, char]
