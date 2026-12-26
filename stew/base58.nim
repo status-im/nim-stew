@@ -9,7 +9,7 @@
 ## This module implements Base58 encoding and decoding procedures.
 ## This module supports two variants of Base58 encoding (Bitcoin and Flickr).
 
-import std/algorithm
+import std/[algorithm, volatile]
 import pkg/results
 
 type
@@ -120,6 +120,8 @@ func encode*(btype: typedesc[Base58C], inbytes: openArray[byte],
       inc(i)
     size = outstr.toOpenArray(zcount, high(outstr))
         .mulAdd(size, 1'u shl (8 * count), value, base = 58).valueOr:
+      for c in outstr.mitems:
+        volatileStore(addr c, '\0')
       return Base58Status.Overrun
   outlen = zcount + size
 
