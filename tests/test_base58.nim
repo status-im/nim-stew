@@ -1,3 +1,4 @@
+import std/sequtils
 import unittest2
 import ../stew/base58
 
@@ -104,17 +105,28 @@ suite "BASE58 encoding test suite":
       var a = fromHex(item[0])
       var enc = Base58.encode(a)
       var dec = Base58.decode(item[1])
+      var decres = repeat(0xaa'u8, len(item[1]) + 4)
+      var decsize = 0
       check:
         enc == item[1]
         dec == a
+        Base58.decode(item[1].toOpenArrayByte(0, high(item[1])), decres,
+                      decsize) == Base58Status.Success
+        decsize == len(a)
+        decres == a & repeat(0xaa'u8, len(decres) - len(a))
   test "Buffer Overrun test":
     var encres = ""
+    var encbuf: array[1, char]
     var encsize = 0
     var decres: seq[byte] = @[]
     var decsize = 0
     check:
       Base58.encode([0'u8], encres, encsize) == Base58Status.Overrun
       encsize == 1
+      Base58.encode([0'u8], encbuf, encsize) == Base58Status.Success
+      encsize == 1
+      Base58.encode([0x61'u8], encres, encsize) == Base58Status.Overrun
+      encsize == 2
       Base58.decode("1", decres, decsize) == Base58Status.Overrun
       decsize == 5
   test "Incorrect test":
@@ -128,4 +140,6 @@ suite "BASE58 encoding test suite":
       Base58.decode("O", decres, decsize) == Base58Status.Incorrect
       decsize == 0
       Base58.decode("2O", decres, decsize) == Base58Status.Incorrect
+      decsize == 0
+      Base58.decode("\x80", decres, decsize) == Base58Status.Incorrect
       decsize == 0
