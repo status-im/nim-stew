@@ -9,6 +9,9 @@
 ## This module implements Base58 encoding and decoding procedures.
 ## This module supports two variants of Base58 encoding (Bitcoin and Flickr).
 
+import std/algorithm
+import pkg/results
+
 type
   Base58Status* {.pure.} = enum
     Error,
@@ -57,6 +60,27 @@ func decodedLength*(btype: typedesc[Base58C], length: int): int =
   ## ``length``.
   result = length + 4
 
+func mulAdd(num: var openArray[byte|char], size: int,
+            factor, summand: uint, base: static uint): Opt[int] =
+  ## Multiply ``num[0 ..< size]`` by ``factor`` and add ``summand``. The number
+  ## has one digit of ``base`` per item, the least significant one first, and
+  ## grows as needed. Returns its new size, or ``none`` if ``num`` is too short.
+  static: doAssert base <= uint8.high.uint + 1
+  var
+    size = if factor != 0: size else: 0
+    carry = summand
+  for i in 0 ..< size:
+    carry += uint(num[i]) * factor
+    num[i] = cast[typeof(num[i])](carry mod base)
+    carry = carry div base
+  while carry > 0:
+    if size > high(num):
+      return Opt.none(int)
+    num[size] = cast[typeof(num[size])](carry mod base)
+    carry = carry div base
+    inc(size)
+  Opt.some(size)
+
 func encode*(btype: typedesc[Base58C], inbytes: openArray[byte],
              outstr: var openArray[char], outlen: var int): Base58Status =
   ## Encode array of bytes ``inbytes`` using Base58 encoding and store
@@ -64,7 +88,9 @@ func encode*(btype: typedesc[Base58C], inbytes: openArray[byte],
   ## and ``outlen`` will be set to number of characters stored inside of
   ## ``outstr``. If length of ``outstr`` is not enough then
   ## ``Base58Status.Overrun`` will be returned and ``outlen`` will be set to
-  ## number of characters required.
+  ## upper bound of number of characters required.
+  ##
+  ## ``outstr`` must not overlap with ``inbytes``.
   when btype is BTCBase58:
     const alphabet = BTCAlphabet
   elif btype is FLCBase58:
@@ -76,40 +102,33 @@ func encode*(btype: typedesc[Base58C], inbytes: openArray[byte],
   while zcount < binsz and inbytes[zcount] == 0x00'u8:
     inc(zcount)
 
-  let size = ((binsz - zcount) * 138) div 100 + 1
-  var buffer = newSeq[uint8](size)
+  outlen = zcount
+  if zcount < binsz:
+    outlen += btype.encodedLength(binsz - zcount)
+  if zcount > len(outstr):
+    return Base58Status.Overrun
 
-  var hi = size - 1
-  var i = zcount
-  var j = size - 1
-  while i < binsz:
-    var carry = uint32(inbytes[i])
-    j = size - 1
-    while (j > hi) or (carry != 0'u32):
-      carry = carry + uint32(256'u32 * buffer[j])
-      buffer[j] = cast[byte](carry mod 58)
-      carry = carry div 58
-      dec(j)
-    hi = j
-    inc(i)
-
-  j = 0
-  while (j < size) and (buffer[j] == 0x00'u8):
-    inc(j)
-
-  let needed = zcount + size - j
-  outlen = needed
-  if len(outstr) < needed:
-    result = Base58Status.Overrun
-  else:
-    for k in 0..<zcount:
-      outstr[k] = cast[char](alphabet.encode[0])
+  var
+    size = 0
     i = zcount
-    while j < size:
-      outstr[i] = cast[char](alphabet.encode[buffer[j]])
-      inc(j)
+  while i < binsz:
+    var value = 0'u
+    const maxBytes = sizeof(uint) - 1  # 58 * 256^n fits in uint
+    let count = min(maxBytes, binsz - i)
+    for _ in 0 ..< count:
+      value = (value shl 8) or uint(inbytes[i])
       inc(i)
-    result = Base58Status.Success
+    size = outstr.toOpenArray(zcount, high(outstr))
+        .mulAdd(size, 1'u shl (8 * count), value, base = 58).valueOr:
+      return Base58Status.Overrun
+  outlen = zcount + size
+
+  for k in 0 ..< zcount:
+    outstr[k] = cast[char](alphabet.encode[0])
+  outstr.toOpenArray(zcount, outlen - 1).reverse()
+  for k in zcount ..< outlen:
+    outstr[k] = cast[char](alphabet.encode[ord(outstr[k])])
+  Base58Status.Success
 
 func encode*(btype: typedesc[Base58C],
              inbytes: openArray[byte]): string {.inline.} =
@@ -131,6 +150,8 @@ func decode*[T: byte|char](btype: typedesc[Base58C], instr: openArray[T],
   ##
   ## Length of ``outbytes`` must be equal or more then ``len(instr) + 4``.
   ##
+  ## ``outbytes`` must not overlap with ``instr``.
+  ##
   ## If ``instr`` has characters which are not part of Base58 alphabet, then
   ## ``Base58Status.Incorrect`` will be returned and ``outlen`` will be set to
   ## ``0``.
@@ -147,85 +168,40 @@ func decode*[T: byte|char](btype: typedesc[Base58C], instr: openArray[T],
     outlen = 0
     return Base58Status.Success
 
-  let binsz = len(instr) + 4
-  if len(outbytes) < binsz:
-    outlen = binsz
+  if len(outbytes) < len(instr) + 4:
+    outlen = len(instr) + 4
     return Base58Status.Overrun
 
-  var bytesleft = binsz mod 4
-  var zeromask: uint32
-  if bytesleft != 0:
-    zeromask = cast[uint32](0xFFFF_FFFF'u32 shl (bytesleft * 8))
-
-  let size = (binsz + 3) div 4
-  var buffer = newSeq[uint32](size)
+  for c in instr:
+    if byte(c) >= 0x80'u8 or alphabet.decode[byte(c)] < 0:
+      outlen = 0
+      return Base58Status.Incorrect
 
   var zcount = 0
-  while zcount < len(instr) and instr[zcount] == cast[char](alphabet.encode[0]):
+  while zcount < len(instr) and byte(instr[zcount]) == alphabet.encode[0]:
+    outbytes[zcount] = 0x00'u8
     inc(zcount)
 
-  for i in zcount..<len(instr):
-    if (cast[byte](instr[i]) and 0x80'u8) != 0:
-      outlen = 0
-      result = Base58Status.Incorrect
-      return
-    let ch = alphabet.decode[int8(instr[i])]
-    if ch < 0:
-      outlen = 0
-      result = Base58Status.Incorrect
-      return
-    var c = uint32(ch)
-    for j in countdown(size - 1, 0):
-      let t = uint64(buffer[j]) * 58 + c
-      c = cast[uint32]((t and 0x3F_0000_0000'u64) shr 32)
-      buffer[j] = cast[uint32](t and 0xFFFF_FFFF'u32)
-    if c != 0:
-      outlen = 0
-      result = Base58Status.Incorrect
-      return
-    if (buffer[0] and zeromask) != 0:
-      outlen = 0
-      result = Base58Status.Incorrect
-      return
+  var
+    size = 0
+    i = zcount
+  while i < len(instr):
+    var
+      factor = 1'u
+      value = 0'u
+    # 256 * 58^n fits in uint, as 58 < 2^6
+    const maxChars = (sizeof(uint) - 1) * 8 div 6
+    let count = min(maxChars, len(instr) - i)
+    for _ in 0 ..< count:
+      factor *= 58
+      value = value * 58 + uint(alphabet.decode[byte(instr[i])])
+      inc(i)
+    size = outbytes.toOpenArray(zcount, high(outbytes))
+      .mulAdd(size, factor, value, 256).expect("outbytes is longer than instr")
+  outlen = zcount + size
 
-  var boffset = 0
-  var joffset = 0
-  if bytesleft == 3:
-    outbytes[boffset] = cast[uint8]((buffer[0] and 0xFF_0000'u32) shr 16)
-    inc(boffset)
-    bytesleft = 2
-  if bytesleft == 2:
-    outbytes[boffset] = cast[uint8]((buffer[0] and 0xFF00'u32) shr 8)
-    inc(boffset)
-    bytesleft = 1
-  if bytesleft == 1:
-    outbytes[boffset] = cast[uint8]((buffer[0] and 0xFF'u32))
-    inc(boffset)
-    joffset = 1
-
-  while joffset < size:
-    outbytes[boffset + 0] = cast[byte]((buffer[joffset] shr 0x18) and 0xFF)
-    outbytes[boffset + 1] = cast[byte]((buffer[joffset] shr 0x10) and 0xFF)
-    outbytes[boffset + 2] = cast[byte]((buffer[joffset] shr 0x8) and 0xFF)
-    outbytes[boffset + 3] = cast[byte](buffer[joffset] and 0xFF)
-    boffset += 4
-    inc(joffset)
-
-  outlen = binsz
-  var m = 0
-  while m < binsz:
-    if outbytes[m] != 0x00:
-      if zcount > m:
-        result = Base58Status.Overrun
-        return
-      break
-    inc(m)
-    dec(outlen)
-
-  if m < binsz:
-    moveMem(addr outbytes[zcount], addr outbytes[binsz - outlen], outlen)
-  outlen += zcount
-  result = Base58Status.Success
+  outbytes.toOpenArray(zcount, outlen - 1).reverse()
+  Base58Status.Success
 
 func decode*(btype: typedesc[Base58C], instr: string): seq[byte] =
   ## Decode Base58 string ``instr`` and return sequence of bytes as result.
